@@ -9,6 +9,7 @@
     <!-- PWA & Mobile Web App Meta Tags -->
     <link rel="manifest" href="manifest.json">
     <meta name="theme-color" content="#12090b">
+    <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <link rel="apple-touch-icon" href="https://placehold.co/192x192/12090b/d4af37.png?text=M%26M">
@@ -19,18 +20,20 @@
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600&family=Playfair+Display:ital,wght@0,400;0,600;0,700;1,400&display=swap" rel="stylesheet">
     
     <link rel="stylesheet" href="style.css">
-</head>
-<body>
     <noscript>
-        <div style="padding: 20px; background: #7e1e36; color: white; text-align: center;">
-            Please enable JavaScript to view the full cinematic romantic experience.
-        </div>
         <style>
             .letter-paper {
                 opacity: 1 !important;
                 transform: translateY(0) scale(1) translateZ(0) !important;
             }
         </style>
+    </noscript>
+</head>
+<body>
+    <noscript>
+        <div style="padding: 20px; background: #7e1e36; color: white; text-align: center;">
+            Please enable JavaScript to view the full cinematic romantic experience.
+        </div>
     </noscript>
 
     <!-- Hidden SFX Audio Tags (Controlled via JS) -->
@@ -309,7 +312,7 @@
                     <p class="reflection-text font-heading" id="reflection-text-val"></p>
                     <div class="subtle-divider"></div>
                     <div class="reflection-polaroid aged-memory">
-                        <img src="" id="reflection-photo-val" alt="Reflection Polaroid" loading="lazy">
+                        <img id="reflection-photo-val" alt="Reflection Polaroid" loading="lazy">
                     </div>
                 </div>
                 <div class="page-number font-heading">03 / 07</div>
@@ -443,7 +446,7 @@
     <div id="lightbox" class="lightbox-overlay" role="dialog" aria-modal="true" aria-hidden="true">
         <button id="lightbox-close" class="hover-target click-target" aria-label="Close Gallery" type="button">&times;</button>
         <div class="lightbox-content">
-            <img id="lightbox-img" src="" alt="Enlarged Memory" loading="lazy">
+            <img id="lightbox-img" alt="Enlarged Memory" loading="lazy">
             <p id="lightbox-caption" class="lightbox-caption"></p>
         </div>
     </div>

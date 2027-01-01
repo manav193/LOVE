@@ -43,10 +43,10 @@ The visual system combines burgundy, gold, deep shadows, serif typography, negat
 ```bash
 git clone https://github.com/manav193/LOVE.git
 cd LOVE
-python -m http.server 8000
+python3 -m http.server 8000
 ```
 
-Open `http://localhost:8000`.
+Open `http://localhost:8000`. The default vault PIN is `0000` (or use **Skip Intro**); you can customize the PIN, dates, text, and media in `CONFIG` at the top of `script.js`.
 
 ## Portfolio notice
 
