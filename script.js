@@ -108,6 +108,15 @@ const CONFIG = {
 };
 // ==========================================
 
+function escapeHtml(value) {
+    return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
 
 /**
  * AudioController
@@ -151,52 +160,63 @@ class AudioController {
     }
 
     initEvents() {
-        if(this.bgMusic) this.bgMusic.volume = this.volSlider.value;
+        if (this.bgMusic && this.volSlider) this.bgMusic.volume = this.volSlider.value;
 
         // SFX Toggle
-        this.sfxToggle.addEventListener('click', () => {
-            this.isSfxMuted = !this.isSfxMuted;
-            this.sfxToggle.querySelector('.sfx-on').style.display = this.isSfxMuted ? 'none' : 'inline-block';
-            this.sfxToggle.querySelector('.sfx-off').style.display = this.isSfxMuted ? 'inline-block' : 'none';
-            if(!this.isSfxMuted) this.playSfx(this.sfxClick);
-        });
+        if (this.sfxToggle) {
+            this.sfxToggle.addEventListener('click', () => {
+                this.isSfxMuted = !this.isSfxMuted;
+                const sfxOn = this.sfxToggle.querySelector('.sfx-on');
+                const sfxOff = this.sfxToggle.querySelector('.sfx-off');
+                if (sfxOn) sfxOn.style.display = this.isSfxMuted ? 'none' : 'inline-block';
+                if (sfxOff) sfxOff.style.display = this.isSfxMuted ? 'inline-block' : 'none';
+                if (!this.isSfxMuted) this.playSfx(this.sfxClick);
+            });
+        }
 
         // Music Toggle
-        this.musicToggle.addEventListener('click', () => {
-            this.setupWebAudio();
-            if(this.audioCtx && this.audioCtx.state === 'suspended') {
-                this.audioCtx.resume().catch(() => {});
-            }
+        if (this.musicToggle) {
+            this.musicToggle.addEventListener('click', () => {
+                this.setupWebAudio();
+                if (this.audioCtx && this.audioCtx.state === 'suspended') {
+                    this.audioCtx.resume().catch(() => {});
+                }
 
-            if (this.bgMusic && this.bgMusic.paused) {
-                this.bgMusic.play().then(() => {
-                    this.isPlaying = true;
-                    this.musicToggle.querySelector('.play').style.display = 'none';
-                    this.musicToggle.querySelector('.pause').style.display = 'inline-block';
-                    this.drawWaveform();
-                }).catch(e => {
-                    console.warn("Audio playback failed:", e);
+                const playIcon = this.musicToggle.querySelector('.play');
+                const pauseIcon = this.musicToggle.querySelector('.pause');
+
+                if (this.bgMusic && this.bgMusic.paused) {
+                    this.bgMusic.play().then(() => {
+                        this.isPlaying = true;
+                        if (playIcon) playIcon.style.display = 'none';
+                        if (pauseIcon) pauseIcon.style.display = 'inline-block';
+                        this.drawWaveform();
+                    }).catch(e => {
+                        console.warn("Audio playback failed:", e);
+                        this.isPlaying = false;
+                        if (playIcon) playIcon.style.display = 'inline-block';
+                        if (pauseIcon) pauseIcon.style.display = 'none';
+                        if (this.visCtx && this.visCanvas) {
+                            this.visCtx.clearRect(0, 0, this.visCanvas.width, this.visCanvas.height);
+                        }
+                    });
+                } else if (this.bgMusic) {
+                    this.bgMusic.pause();
                     this.isPlaying = false;
-                    this.musicToggle.querySelector('.play').style.display = 'inline-block';
-                    this.musicToggle.querySelector('.pause').style.display = 'none';
-                    if(this.visCtx && this.visCanvas) {
+                    if (playIcon) playIcon.style.display = 'inline-block';
+                    if (pauseIcon) pauseIcon.style.display = 'none';
+                    if (this.visCtx && this.visCanvas) {
                         this.visCtx.clearRect(0, 0, this.visCanvas.width, this.visCanvas.height);
                     }
-                });
-            } else if (this.bgMusic) {
-                this.bgMusic.pause();
-                this.isPlaying = false;
-                this.musicToggle.querySelector('.play').style.display = 'inline-block';
-                this.musicToggle.querySelector('.pause').style.display = 'none';
-                if(this.visCtx && this.visCanvas) {
-                    this.visCtx.clearRect(0, 0, this.visCanvas.width, this.visCanvas.height);
                 }
-            }
-        });
+            });
+        }
 
-        this.volSlider.addEventListener('input', (e) => {
-            if(this.bgMusic) this.bgMusic.volume = e.target.value;
-        });
+        if (this.volSlider) {
+            this.volSlider.addEventListener('input', (e) => {
+                if (this.bgMusic) this.bgMusic.volume = e.target.value;
+            });
+        }
 
         // Bind SFX to interactions
         this.bindDynamicSfx(document);
@@ -281,14 +301,17 @@ class AudioController {
 class ParticleEngine {
     constructor(isMobile, isLowEnd, prefersReducedMotion) {
         this.canvas = document.getElementById('particle-canvas');
-        if (!this.canvas || prefersReducedMotion) {
-            if(this.canvas) this.canvas.style.display = 'none';
-            return;
-        }
-        this.ctx = this.canvas.getContext('2d', { alpha: true });
         this.particles = [];
         this.explosions = [];
         this.butterflies = [];
+        this.disabled = false;
+
+        if (!this.canvas || prefersReducedMotion) {
+            this.disabled = true;
+            if (this.canvas) this.canvas.style.display = 'none';
+            return;
+        }
+        this.ctx = this.canvas.getContext('2d', { alpha: true });
 
         this.isMobile = isMobile;
         this.isLowEnd = isLowEnd;
@@ -376,11 +399,13 @@ class ParticleEngine {
     }
 
     triggerExplosion(x, y) {
+        if (this.disabled) return;
         for(let i=0; i<80; i++) this.explosions.push(this.createConfetti(x, y));
     }
 
     // Called when user clicks heart
     triggerMiniBurst(x, y) {
+        if (this.disabled) return;
         for(let i=0; i<10; i++) {
             let p = this.createConfetti(x, y);
             p.speedX *= 0.5; p.speedY *= 0.5;
@@ -444,8 +469,10 @@ class ParticleEngine {
                 b.targetY = Math.random() * this.canvas.height;
             }
 
-            b.x += (dx/dist) * b.speed;
-            b.y += (dy/dist) * b.speed;
+            if (dist > 0) {
+                b.x += (dx/dist) * b.speed;
+                b.y += (dy/dist) * b.speed;
+            }
             b.angle = Math.atan2(dy, dx);
             b.flap += 0.2;
 
@@ -514,6 +541,7 @@ class VaultIntro {
         this.currentPin = "";
         this.targetPin = CONFIG.intro.pin || "0000";
         this.isUnlocked = false;
+        this.isValidating = false;
         this.introFinished = false;
 
         // 3D Elements
@@ -555,22 +583,26 @@ class VaultIntro {
 
         this.injectIntroContent();
 
-        if (!CONFIG.intro.skipIntroEnabled) {
-            this.skipBtn.style.display = 'none';
-        } else {
-            this.skipBtn.addEventListener('click', () => this.finishIntro(true));
+        if (this.skipBtn) {
+            if (!CONFIG.intro.skipIntroEnabled) {
+                this.skipBtn.style.display = 'none';
+            } else {
+                this.skipBtn.addEventListener('click', () => this.finishIntro(true));
+            }
         }
 
         // Keypad Clicks
-        this.pinKeypad.addEventListener('click', (e) => {
-            if (e.target.classList.contains('keypad-btn') && !e.target.classList.contains('empty')) {
-                if (e.target.classList.contains('backspace')) {
-                    this.handlePinInput('backspace');
-                } else {
-                    this.handlePinInput(e.target.innerText);
+        if (this.pinKeypad) {
+            this.pinKeypad.addEventListener('click', (e) => {
+                if (e.target.classList.contains('keypad-btn') && !e.target.classList.contains('empty')) {
+                    if (e.target.classList.contains('backspace')) {
+                        this.handlePinInput('backspace');
+                    } else {
+                        this.handlePinInput(e.target.innerText.trim());
+                    }
                 }
-            }
-        });
+            });
+        }
 
         // Keyboard support
         this.keydownHandler = (e) => {
@@ -583,10 +615,12 @@ class VaultIntro {
     injectIntroContent() {
         let photosHTML = '';
         CONFIG.intro.introPhotos.forEach((src, index) => {
-            photosHTML += `<div class="intro-photo" id="intro-photo-${index}"><img src="${src}" alt="Intro Memory"></div>`;
+            photosHTML += `<div class="intro-photo" id="intro-photo-${index}"><img src="${escapeHtml(src)}" alt="Intro Memory"></div>`;
         });
-        this.photosContainer.innerHTML = photosHTML;
-        this.phoneContent.innerHTML = `<img src="${CONFIG.intro.introPhotos[0]}" alt="Phone Memory">`;
+        if (this.photosContainer) this.photosContainer.innerHTML = photosHTML;
+        if (this.phoneContent && CONFIG.intro.introPhotos[0]) {
+            this.phoneContent.innerHTML = `<img src="${escapeHtml(CONFIG.intro.introPhotos[0])}" alt="Phone Memory">`;
+        }
 
         // Inject Invitation text & image details
         const headlineEl = document.getElementById('pin-card-headline');
@@ -605,7 +639,7 @@ class VaultIntro {
     }
 
     handlePinInput(val) {
-        if (this.isUnlocked) return;
+        if (this.isUnlocked || this.isValidating) return;
 
         this.pinMessage.classList.remove('error');
         this.pinMessage.innerText = "Enter PIN to unlock";
@@ -619,6 +653,7 @@ class VaultIntro {
         this.updateDots();
 
         if (this.currentPin.length === 4) {
+            this.isValidating = true;
             setTimeout(() => this.validatePin(), 200);
         }
     }
@@ -632,6 +667,7 @@ class VaultIntro {
 
     validatePin() {
         if (this.currentPin === this.targetPin) {
+            this.isValidating = false;
             this.triggerUnlockSequence();
         } else {
             this.pinContainer.classList.add('shake');
@@ -647,6 +683,7 @@ class VaultIntro {
                 this.updateDots();
                 this.pinMessage.classList.remove('error');
                 this.pinMessage.innerText = "Enter PIN to unlock";
+                this.isValidating = false;
             }, 600);
         }
     }
@@ -943,8 +980,8 @@ class AppController {
         let timelineHTML = '';
         CONFIG.timeline.forEach((item, index) => {
             let mediaHTML = '';
-            if (item.image) mediaHTML = `<img src="${item.image}" alt="Timeline Memory" loading="lazy">`;
-            else if (item.video) mediaHTML = `<video src="${item.video}" autoplay loop muted playsinline></video>`;
+            if (item.image) mediaHTML = `<img src="${escapeHtml(item.image)}" alt="Timeline Memory" loading="lazy">`;
+            else if (item.video) mediaHTML = `<video src="${escapeHtml(item.video)}" autoplay loop muted playsinline></video>`;
 
             // Age older memories chronologically
             const agedClass = index < (CONFIG.timeline.length / 2) ? ' aged-memory' : '';
@@ -953,9 +990,9 @@ class AppController {
             <div class="timeline-item reveal-up delay-${(index % 3) + 1}">
                 <div class="timeline-dot"></div>
                 <div class="timeline-content liquid-glass tilt-element hover-target${agedClass}" role="button" aria-expanded="false" tabindex="0">
-                    <span class="timeline-date">${item.date}</span>
-                    <h3>${item.title}</h3>
-                    <p>${item.text}</p>
+                    <span class="timeline-date">${escapeHtml(item.date)}</span>
+                    <h3>${escapeHtml(item.title)}</h3>
+                    <p>${escapeHtml(item.text)}</p>
                     ${mediaHTML ? `<div class="timeline-media">${mediaHTML}</div>` : ''}
                 </div>
             </div>`;
@@ -975,11 +1012,12 @@ class AppController {
             const rotationDeg = (Math.random() * 10 - 5).toFixed(1);
             // Age older memories chronologically
             const agedClass = index < (CONFIG.gallery.length / 2) ? ' aged-memory' : '';
+            const safeCaption = escapeHtml(item.caption);
 
             galleryHTML += `
             <div class="gallery-item reveal-up delay-${(index % 3) + 1} hover-target${agedClass}" style="transform: rotate(${rotationDeg}deg);">
-                <img src="${item.url}" alt="${item.caption}" class="lightbox-trigger" data-caption="${item.caption}" loading="lazy">
-                <div class="gallery-caption">${item.caption}</div>
+                <img src="${escapeHtml(item.url)}" alt="${safeCaption}" class="lightbox-trigger" data-caption="${safeCaption}" loading="lazy">
+                <div class="gallery-caption">${safeCaption}</div>
             </div>`;
         });
         galleryEl.innerHTML = galleryHTML;
@@ -995,15 +1033,19 @@ class AppController {
         CONFIG.reasons.forEach((reason, index) => {
             reasonsHTML += `
             <div class="reason-card liquid-glass tilt-element reveal-up delay-${(index % 3) + 1} hover-target">
-                <div class="card-icon">${reason.icon}</div>
-                <h3>${reason.title}</h3>
-                <p>${reason.text}</p>
+                <div class="card-icon">${escapeHtml(reason.icon)}</div>
+                <h3>${escapeHtml(reason.title)}</h3>
+                <p>${escapeHtml(reason.text)}</p>
             </div>`;
         });
         reasonsEl.innerHTML = reasonsHTML;
 
         // Countdown Subtitle & Rings
-        document.getElementById('countdown-subtitle').innerText = `Until our special day: ${CONFIG.countdownDate.split(' ')[0].replace(/,/g, ' ')}`;
+        const parsedCountdownDate = new Date(CONFIG.countdownDate);
+        const formattedCountdownDate = Number.isNaN(parsedCountdownDate.getTime())
+            ? CONFIG.countdownDate.replace(/\s+\d{2}:\d{2}:\d{2}$/, '')
+            : parsedCountdownDate.toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+        document.getElementById('countdown-subtitle').innerText = `Until our special day: ${formattedCountdownDate}`;
 
         const countdownEl = document.getElementById('countdown');
         const timeUnits = ['days', 'hours', 'minutes', 'seconds'];
@@ -1037,7 +1079,6 @@ class AppController {
         const cursorRing = document.getElementById('cursor-ring');
         let mouseX = window.innerWidth / 2, mouseY = window.innerHeight / 2;
         let ringX = mouseX, ringY = mouseY;
-        let lastMouseX = mouseX, lastMouseY = mouseY;
 
         if (!this.isMobile && !this.prefersReducedMotion) {
             document.body.classList.add('custom-cursor-active');
@@ -1290,9 +1331,14 @@ class AppController {
         const lightbox = document.getElementById('lightbox');
         const lbImg = document.getElementById('lightbox-img');
         const lbCap = document.getElementById('lightbox-caption');
+        let lightboxCloseTimer = null;
 
         document.querySelectorAll('.lightbox-trigger').forEach(img => {
             img.addEventListener('click', (e) => {
+                if (lightboxCloseTimer) {
+                    clearTimeout(lightboxCloseTimer);
+                    lightboxCloseTimer = null;
+                }
                 lbImg.src = e.target.src;
                 lbCap.innerText = e.target.getAttribute('data-caption') || '';
                 lightbox.classList.add('active');
@@ -1305,11 +1351,20 @@ class AppController {
             lightbox.classList.remove('active');
             lightbox.setAttribute('aria-hidden', 'true');
             document.body.style.overflow = '';
-            setTimeout(() => lbImg.src = '', 500);
+            if (lightboxCloseTimer) clearTimeout(lightboxCloseTimer);
+            lightboxCloseTimer = setTimeout(() => {
+                lbImg.removeAttribute('src');
+                lightboxCloseTimer = null;
+            }, 500);
         };
 
         document.getElementById('lightbox-close').addEventListener('click', closeLb);
         lightbox.addEventListener('click', e => { if(e.target === lightbox) closeLb(); });
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && lightbox.classList.contains('active')) {
+                closeLb();
+            }
+        });
         let touchSY = 0;
         lightbox.addEventListener('touchstart', e => touchSY = e.changedTouches[0].screenY, {passive: true});
         lightbox.addEventListener('touchend', e => { if (e.changedTouches[0].screenY - touchSY > 60) closeLb(); }, {passive: true});
@@ -1341,10 +1396,11 @@ class AppController {
                     const polaroid = document.createElement('div');
                     polaroid.className = `letter-decor-polaroid ${sideClass} reveal-up delay-${idx + 1} hover-target`;
                     polaroid.style.transform = `rotate(${rotation}deg)`;
+                    const safeCaption = escapeHtml(item.caption);
                     polaroid.innerHTML = `
                         <div class="polaroid-inner">
-                            <img src="${item.url}" alt="${item.caption}" loading="lazy">
-                            <div class="polaroid-caption font-heading">${item.caption}</div>
+                            <img src="${escapeHtml(item.url)}" alt="${safeCaption}" loading="lazy">
+                            <div class="polaroid-caption font-heading">${safeCaption}</div>
                         </div>
                     `;
                     polaroidsContainer.appendChild(polaroid);
@@ -1386,7 +1442,7 @@ class AppController {
                 typeContainer.innerHTML = '';
 
                 if (this.prefersReducedMotion) {
-                    typeContainer.innerHTML = textToType.map(p => `<p class="letter-p">${p}</p>`).join('');
+                    typeContainer.innerHTML = textToType.map(p => `<p class="letter-p">${escapeHtml(p)}</p>`).join('');
                     const sigPath = document.querySelector('.sig-path');
                     const sigHeart = document.querySelector('.sig-heart');
                     if (sigPath) sigPath.classList.add('draw');
@@ -1560,7 +1616,7 @@ class AppController {
                 }
                 const countdownEl = document.getElementById('countdown');
                 if (countdownEl) {
-                    countdownEl.innerHTML = `<p class="countdown-expired-msg font-heading" style="font-size: 1.5rem; letter-spacing: 2px; color: var(--text-primary); margin: 2rem auto; max-width: 600px; line-height: 1.6; animation: fadeIn 1.5s ease-out;">${CONFIG.countdownExpiredText || "When the date arrives, our next chapter begins."}</p>`;
+                    countdownEl.innerHTML = `<p class="countdown-expired-msg font-heading" style="font-size: 1.5rem; letter-spacing: 2px; color: var(--text-primary); margin: 2rem auto; max-width: 600px; line-height: 1.6; animation: fadeIn 1.5s ease-out;">${escapeHtml(CONFIG.countdownExpiredText || "When the date arrives, our next chapter begins.")}</p>`;
                 }
                 const subtitle = document.getElementById('countdown-subtitle');
                 if (subtitle) {
@@ -1581,7 +1637,7 @@ class AppController {
                 const ring = document.getElementById(`ring-${key}`);
                 if(el) el.innerText = uMap[key].val < 10 ? '0' + uMap[key].val : uMap[key].val;
                 if(ring) {
-                    const pct = uMap[key].val / uMap[key].max;
+                    const pct = Math.min(1, Math.max(0, uMap[key].val / uMap[key].max));
                     ring.style.strokeDashoffset = 283 - (283 * pct);
                 }
             }
@@ -1612,23 +1668,48 @@ class AppController {
         const surpriseBtn = document.getElementById('surprise-btn');
         const outroOverlay = document.getElementById('book-closing-outro');
         if (surpriseBtn && outroOverlay) {
+            let outroActivateTimer = null;
+            let outroFadeTimer = null;
+
+            const closeOutro = () => {
+                if (outroActivateTimer) {
+                    clearTimeout(outroActivateTimer);
+                    outroActivateTimer = null;
+                }
+                if (outroFadeTimer) {
+                    clearTimeout(outroFadeTimer);
+                    outroFadeTimer = null;
+                }
+                outroOverlay.classList.remove('active', 'outro-fade-black');
+                outroOverlay.setAttribute('aria-hidden', 'true');
+                window.scrollTo({ top: 0, behavior: this.prefersReducedMotion ? 'auto' : 'smooth' });
+            };
+
             surpriseBtn.addEventListener('click', () => {
                 const rect = surpriseBtn.getBoundingClientRect();
-                this.particles.triggerExplosion(rect.left + rect.width/2, rect.top + rect.height/2);
+                if (this.particles) {
+                    this.particles.triggerExplosion(rect.left + rect.width/2, rect.top + rect.height/2);
+                }
                 this.audio.playSuccess();
                 if(!this.audio.isPlaying) {
                     const musicToggle = document.getElementById('music-toggle');
                     if (musicToggle) musicToggle.click();
                 }
 
+                if (outroActivateTimer) clearTimeout(outroActivateTimer);
+                if (outroFadeTimer) clearTimeout(outroFadeTimer);
+
                 // Transition to book outro sequence
-                setTimeout(() => {
+                outroActivateTimer = setTimeout(() => {
                     outroOverlay.classList.add('active');
+                    outroOverlay.setAttribute('aria-hidden', 'false');
+                    outroActivateTimer = null;
                 }, 1000);
 
                 // Fade elements out to total black screen after sequence concludes
-                setTimeout(() => {
+                outroFadeTimer = setTimeout(() => {
                     outroOverlay.classList.add('outro-fade-black');
+                    outroFadeTimer = null;
                 }, 13000);
             });
 
@@ -1638,16 +1719,14 @@ class AppController {
                 goldHeart.style.cursor = 'pointer';
                 goldHeart.addEventListener('click', (e) => {
                     e.stopPropagation(); // Prevent duplicate trigger on overlay click
-                    outroOverlay.classList.remove('active', 'outro-fade-black');
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                    closeOutro();
                 });
             }
 
             // Click anywhere on the black outro screen after fade to black to reset/replay
             outroOverlay.addEventListener('click', () => {
                 if (outroOverlay.classList.contains('outro-fade-black')) {
-                    outroOverlay.classList.remove('active', 'outro-fade-black');
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                    closeOutro();
                 }
             });
         }
@@ -1663,7 +1742,6 @@ class AppController {
             const navigate = () => {
                 const targetId = node.getAttribute('data-target');
                 const targetEl = document.getElementById(targetId);
-                console.log('Sidebar navigate clicked, target:', targetId);
                 if (targetEl) {
                     targetEl.scrollIntoView({
                         behavior: this.prefersReducedMotion ? 'auto' : 'smooth',
@@ -1754,9 +1832,12 @@ class AppController {
             if(e.target.tagName === 'BUTTON' || e.target.closest('.timeline-item') || e.target.closest('.lightbox-trigger')) return;
 
             // Trigger mini burst on canvas
-            this.particles.triggerMiniBurst(e.clientX, e.clientY);
+            if (this.particles) {
+                this.particles.triggerMiniBurst(e.clientX, e.clientY);
+            }
 
             // HTML DOM float heart
+            if (!heartContainer) return;
             const heart = document.createElement('div');
             heart.innerText = '❤';
             heart.className = 'click-heart';
@@ -1784,11 +1865,14 @@ class AppController {
 
     triggerKonamiFireworks() {
         this.audio.playSuccess();
-        document.getElementById('hero-title').innerText = "You found the secret!";
+        const heroTitle = document.getElementById('hero-title');
+        if (heroTitle) heroTitle.innerText = "You found the secret!";
         // Rapid multiple explosions
         let count = 0;
         const interval = setInterval(() => {
-            this.particles.triggerExplosion(Math.random() * window.innerWidth, Math.random() * window.innerHeight);
+            if (this.particles) {
+                this.particles.triggerExplosion(Math.random() * window.innerWidth, Math.random() * window.innerHeight);
+            }
             count++;
             if(count > 10) clearInterval(interval);
         }, 300);

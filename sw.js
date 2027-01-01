@@ -1,4 +1,4 @@
-const CACHE_NAME = 'romantic-journey-v3';
+const CACHE_NAME = 'romantic-journey-v4';
 const ASSETS_TO_CACHE = [
     './',
     './index.html',
@@ -35,23 +35,26 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
-    // Only intercept GET requests
+    // Only intercept same-origin GET requests
     if (event.request.method !== 'GET') return;
+    const requestUrl = new URL(event.request.url);
+    if (requestUrl.origin !== self.location.origin) return;
 
     // Stale-while-revalidate strategy for lightweight files
     event.respondWith(
         caches.match(event.request)
             .then((cachedResponse) => {
                 const fetchPromise = fetch(event.request).then((networkResponse) => {
-                    if (networkResponse && networkResponse.status === 200 && event.request.url.startsWith(self.location.origin)) {
+                    if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
+                        const responseToCache = networkResponse.clone();
                         caches.open(CACHE_NAME).then((cache) => {
-                            cache.put(event.request, networkResponse.clone());
+                            cache.put(event.request, responseToCache);
                         });
                     }
                     return networkResponse;
                 }).catch(() => {
-                    // Offline fallback returns cached response if available
-                    return cachedResponse;
+                    // Offline fallback returns cached response if available, otherwise a clean network error
+                    return cachedResponse || Response.error();
                 });
                 return cachedResponse || fetchPromise;
             })
