@@ -1,4 +1,4 @@
-const CACHE_NAME = 'romantic-journey-v4';
+const CACHE_NAME = 'romantic-journey-v5';
 const ASSETS_TO_CACHE = [
     './',
     './index.html',
@@ -47,16 +47,21 @@ self.addEventListener('fetch', (event) => {
                 const fetchPromise = fetch(event.request).then((networkResponse) => {
                     if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
                         const responseToCache = networkResponse.clone();
-                        caches.open(CACHE_NAME).then((cache) => {
-                            cache.put(event.request, responseToCache);
-                        });
+                        return caches.open(CACHE_NAME).then((cache) => {
+                            return cache.put(event.request, responseToCache);
+                        }).then(() => networkResponse);
                     }
                     return networkResponse;
                 }).catch(() => {
                     // Offline fallback returns cached response if available, otherwise a clean network error
                     return cachedResponse || Response.error();
                 });
-                return cachedResponse || fetchPromise;
+
+                if (cachedResponse) {
+                    event.waitUntil(fetchPromise);
+                    return cachedResponse;
+                }
+                return fetchPromise;
             })
     );
 });
