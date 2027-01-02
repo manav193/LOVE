@@ -148,7 +148,7 @@
                     <div class="dot"></div>
                 </div>
                 
-                <div class="pin-message" id="pin-message">Enter PIN to unlock</div>
+                <div class="pin-message" id="pin-message" role="status" aria-live="polite">Enter PIN to unlock</div>
                 
                 <div class="pin-keypad" id="pin-keypad">
                     <button class="keypad-btn" type="button" aria-label="1">1</button>
@@ -192,26 +192,26 @@
 
     <!-- Floating UI Controls -->
     <nav id="floating-controls" aria-label="Page Controls">
-        <button id="sfx-toggle" class="magnetic-btn hover-target" aria-label="Toggle Sound Effects" title="Sound Effects" type="button">
+        <button id="sfx-toggle" class="magnetic-btn hover-target" aria-label="Toggle Sound Effects" aria-pressed="false" title="Sound Effects" type="button">
             <span class="icon sfx-on" style="display: none;">🔊</span>
             <span class="icon sfx-off">🔈</span>
         </button>
-        <button id="theme-toggle" class="magnetic-btn hover-target" aria-label="Toggle Light/Dark Mode" type="button">
+        <button id="theme-toggle" class="magnetic-btn hover-target" aria-label="Toggle Light/Dark Mode" aria-pressed="false" type="button">
             <span class="icon moon">🌙</span>
             <span class="icon sun" style="display: none;">☀️</span>
         </button>
         <div class="music-wrapper">
-            <button id="music-toggle" class="magnetic-btn hover-target" aria-label="Toggle Music" type="button">
+            <button id="music-toggle" class="magnetic-btn hover-target" aria-label="Toggle Music" aria-pressed="false" type="button">
                 <span class="icon play">▶️</span>
                 <span class="icon pause" style="display: none;">⏸️</span>
             </button>
-            <canvas id="audio-visualizer" aria-label="Audio Visualizer Waveform"></canvas>
+            <canvas id="audio-visualizer" aria-hidden="true"></canvas>
             <input type="range" id="volume-slider" class="hover-target" min="0" max="1" step="0.01" value="0.5" aria-label="Volume Control">
         </div>
     </nav>
 
     <!-- Luxury Vertical Progress Indicator (Timeline style) -->
-    <div id="chapter-progress" class="liquid-glass" aria-label="Story Progress">
+    <nav id="chapter-progress" class="liquid-glass" aria-label="Story Progress">
         <button id="progress-menu-toggle" class="hover-target" aria-label="Toggle Progress Sidebar" aria-expanded="false" type="button">
             <span class="toggle-icon">📖</span>
         </button>
@@ -248,7 +248,7 @@
                 <span class="node-label">Forever</span>
             </div>
         </div>
-    </div>
+    </nav>
 
     <!-- Cinematic 3D Page Turn Transition Overlay -->
     <div id="page-flip-overlay" aria-hidden="true">
@@ -443,7 +443,7 @@
     </main>
 
     <!-- Lightbox Modal -->
-    <div id="lightbox" class="lightbox-overlay" role="dialog" aria-modal="true" aria-hidden="true">
+    <div id="lightbox" class="lightbox-overlay" role="dialog" aria-modal="true" aria-labelledby="lightbox-caption" aria-hidden="true">
         <button id="lightbox-close" class="hover-target click-target" aria-label="Close Gallery" type="button">&times;</button>
         <div class="lightbox-content">
             <img id="lightbox-img" alt="Enlarged Memory" loading="lazy">
@@ -455,11 +455,11 @@
     <div id="heart-click-container" aria-hidden="true" style="position:fixed; inset:0; pointer-events:none; z-index:9999;"></div>
 
     <!-- Book Closing Outro Overlay -->
-    <div id="book-closing-outro" aria-hidden="true">
+    <div id="book-closing-outro" role="dialog" aria-modal="true" aria-label="Story Outro" aria-hidden="true">
         <div class="closing-book-container">
             <div class="closing-book-cover">
                 <div class="cover-inner">
-                    <span class="cover-gold-heart">❤</span>
+                    <button type="button" class="cover-gold-heart" aria-label="Replay Story">❤</button>
                 </div>
             </div>
         </div>

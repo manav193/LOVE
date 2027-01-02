@@ -117,6 +117,32 @@ function escapeHtml(value) {
         .replace(/'/g, '&#39;');
 }
 
+function safeStorageGet(storage, key) {
+    try {
+        return storage.getItem(key);
+    } catch (e) {
+        return null;
+    }
+}
+
+function safeStorageSet(storage, key, value) {
+    try {
+        storage.setItem(key, value);
+    } catch (e) {
+        // Ignore storage restrictions (e.g. private mode or sandboxed iframes)
+    }
+}
+
+function renderMultilineText(element, rawText) {
+    if (!element) return;
+    element.textContent = '';
+    const lines = String(rawText ?? '').split(/<br\s*\/?>|\r?\n/i);
+    lines.forEach((line, index) => {
+        if (index > 0) element.appendChild(document.createElement('br'));
+        element.appendChild(document.createTextNode(line));
+    });
+}
+
 
 /**
  * AudioController
@@ -164,8 +190,10 @@ class AudioController {
 
         // SFX Toggle
         if (this.sfxToggle) {
+            this.sfxToggle.setAttribute('aria-pressed', String(!this.isSfxMuted));
             this.sfxToggle.addEventListener('click', () => {
                 this.isSfxMuted = !this.isSfxMuted;
+                this.sfxToggle.setAttribute('aria-pressed', String(!this.isSfxMuted));
                 const sfxOn = this.sfxToggle.querySelector('.sfx-on');
                 const sfxOff = this.sfxToggle.querySelector('.sfx-off');
                 if (sfxOn) sfxOn.style.display = this.isSfxMuted ? 'none' : 'inline-block';
@@ -176,6 +204,7 @@ class AudioController {
 
         // Music Toggle
         if (this.musicToggle) {
+            this.musicToggle.setAttribute('aria-pressed', 'false');
             this.musicToggle.addEventListener('click', () => {
                 this.setupWebAudio();
                 if (this.audioCtx && this.audioCtx.state === 'suspended') {
@@ -188,12 +217,14 @@ class AudioController {
                 if (this.bgMusic && this.bgMusic.paused) {
                     this.bgMusic.play().then(() => {
                         this.isPlaying = true;
+                        this.musicToggle.setAttribute('aria-pressed', 'true');
                         if (playIcon) playIcon.style.display = 'none';
                         if (pauseIcon) pauseIcon.style.display = 'inline-block';
                         this.drawWaveform();
                     }).catch(e => {
                         console.warn("Audio playback failed:", e);
                         this.isPlaying = false;
+                        this.musicToggle.setAttribute('aria-pressed', 'false');
                         if (playIcon) playIcon.style.display = 'inline-block';
                         if (pauseIcon) pauseIcon.style.display = 'none';
                         if (this.visCtx && this.visCanvas) {
@@ -203,6 +234,7 @@ class AudioController {
                 } else if (this.bgMusic) {
                     this.bgMusic.pause();
                     this.isPlaying = false;
+                    this.musicToggle.setAttribute('aria-pressed', 'false');
                     if (playIcon) playIcon.style.display = 'inline-block';
                     if (pauseIcon) pauseIcon.style.display = 'none';
                     if (this.visCtx && this.visCanvas) {
@@ -312,14 +344,30 @@ class ParticleEngine {
             return;
         }
         this.ctx = this.canvas.getContext('2d', { alpha: true });
+        if (!this.ctx) {
+            this.disabled = true;
+            this.canvas.style.display = 'none';
+            return;
+        }
 
         this.isMobile = isMobile;
         this.isLowEnd = isLowEnd;
+        this.rafId = null;
 
         this.resize();
         window.addEventListener('resize', () => this.resize());
 
         this.initParticles();
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden) {
+                if (this.rafId) {
+                    cancelAnimationFrame(this.rafId);
+                    this.rafId = null;
+                }
+            } else if (!this.disabled && !this.rafId) {
+                this.render();
+            }
+        });
         this.render();
     }
 
@@ -516,7 +564,11 @@ class ParticleEngine {
             this.ctx.restore();
         }
 
-        requestAnimationFrame(() => this.render());
+        if (document.hidden || this.disabled) {
+            this.rafId = null;
+            return;
+        }
+        this.rafId = requestAnimationFrame(() => this.render());
     }
 }
 
@@ -543,6 +595,7 @@ class VaultIntro {
         this.isUnlocked = false;
         this.isValidating = false;
         this.introFinished = false;
+        this.timers = [];
 
         // 3D Elements
         this.envelope = document.getElementById('intro-envelope');
@@ -556,7 +609,7 @@ class VaultIntro {
 
         this.ticking = false;
 
-        if (!CONFIG.intro.introMode || this.checkUnlockedState()) {
+        if (!CONFIG.intro.introMode || !this.vaultIntro || this.checkUnlockedState()) {
             this.finishIntro(true);
             return;
         }
@@ -564,16 +617,27 @@ class VaultIntro {
         this.init();
     }
 
+    scheduleTimer(fn, delay) {
+        const id = setTimeout(fn, delay);
+        this.timers.push(id);
+        return id;
+    }
+
+    clearTimers() {
+        this.timers.forEach((id) => clearTimeout(id));
+        this.timers = [];
+    }
+
     checkUnlockedState() {
-        if (CONFIG.intro.rememberUnlock && localStorage.getItem('vault_unlocked')) return true;
-        if (sessionStorage.getItem('vault_unlocked')) return true;
+        if (CONFIG.intro.rememberUnlock && safeStorageGet(localStorage, 'vault_unlocked')) return true;
+        if (safeStorageGet(sessionStorage, 'vault_unlocked')) return true;
         return false;
     }
 
     setUnlockedState() {
-        sessionStorage.setItem('vault_unlocked', 'true');
+        safeStorageSet(sessionStorage, 'vault_unlocked', 'true');
         if (CONFIG.intro.rememberUnlock) {
-            localStorage.setItem('vault_unlocked', 'true');
+            safeStorageSet(localStorage, 'vault_unlocked', 'true');
         }
     }
 
@@ -594,11 +658,12 @@ class VaultIntro {
         // Keypad Clicks
         if (this.pinKeypad) {
             this.pinKeypad.addEventListener('click', (e) => {
-                if (e.target.classList.contains('keypad-btn') && !e.target.classList.contains('empty')) {
-                    if (e.target.classList.contains('backspace')) {
+                const btn = e.target.closest('.keypad-btn');
+                if (btn && !btn.classList.contains('empty')) {
+                    if (btn.classList.contains('backspace')) {
                         this.handlePinInput('backspace');
                     } else {
-                        this.handlePinInput(e.target.innerText.trim());
+                        this.handlePinInput(btn.innerText.trim());
                     }
                 }
             });
@@ -641,8 +706,10 @@ class VaultIntro {
     handlePinInput(val) {
         if (this.isUnlocked || this.isValidating) return;
 
-        this.pinMessage.classList.remove('error');
-        this.pinMessage.innerText = "Enter PIN to unlock";
+        if (this.pinMessage) {
+            this.pinMessage.classList.remove('error');
+            this.pinMessage.innerText = "Enter PIN to unlock";
+        }
 
         if (val === 'backspace') {
             this.currentPin = this.currentPin.slice(0, -1);
@@ -654,7 +721,7 @@ class VaultIntro {
 
         if (this.currentPin.length === 4) {
             this.isValidating = true;
-            setTimeout(() => this.validatePin(), 200);
+            this.scheduleTimer(() => this.validatePin(), 200);
         }
     }
 
@@ -670,19 +737,23 @@ class VaultIntro {
             this.isValidating = false;
             this.triggerUnlockSequence();
         } else {
-            this.pinContainer.classList.add('shake');
-            this.pinMessage.classList.add('error');
-            this.pinMessage.innerText = CONFIG.intro.wrongPinMessage || "That is not our secret.";
+            if (this.pinContainer) this.pinContainer.classList.add('shake');
+            if (this.pinMessage) {
+                this.pinMessage.classList.add('error');
+                this.pinMessage.innerText = CONFIG.intro.wrongPinMessage || "That is not our secret.";
+            }
 
             // Allow vibration api if supported
             if (navigator.vibrate) navigator.vibrate([100, 50, 100]);
 
-            setTimeout(() => {
-                this.pinContainer.classList.remove('shake');
+            this.scheduleTimer(() => {
+                if (this.pinContainer) this.pinContainer.classList.remove('shake');
                 this.currentPin = "";
                 this.updateDots();
-                this.pinMessage.classList.remove('error');
-                this.pinMessage.innerText = "Enter PIN to unlock";
+                if (this.pinMessage) {
+                    this.pinMessage.classList.remove('error');
+                    this.pinMessage.innerText = "Enter PIN to unlock";
+                }
                 this.isValidating = false;
             }, 600);
         }
@@ -691,7 +762,7 @@ class VaultIntro {
     triggerUnlockSequence() {
         this.isUnlocked = true;
         this.setUnlockedState();
-        document.removeEventListener('keydown', this.keydownHandler);
+        if (this.keydownHandler) document.removeEventListener('keydown', this.keydownHandler);
 
         // 1. Heart indicators glow & pulse
         const dotsContainer = document.querySelector('.pin-dots');
@@ -707,57 +778,63 @@ class VaultIntro {
         }
 
         // 3. Keypad moves down slightly and fades
-        this.pinKeypad.style.transition = 'opacity 0.6s ease, transform 0.6s ease';
-        this.pinKeypad.style.transform = 'translateY(30px)';
-        this.pinKeypad.style.opacity = '0';
+        if (this.pinKeypad) {
+            this.pinKeypad.style.transition = 'opacity 0.6s ease, transform 0.6s ease';
+            this.pinKeypad.style.transform = 'translateY(30px)';
+            this.pinKeypad.style.opacity = '0';
+        }
 
-        this.pinMessage.style.opacity = '0';
-        this.skipBtn.style.opacity = '0';
+        if (this.pinMessage) this.pinMessage.style.opacity = '0';
+        if (this.skipBtn) this.skipBtn.style.opacity = '0';
 
         // 4. Text changes to CONFIG.intro.unlockMessage
-        const unlockTxt = this.unlockSeq.querySelector('.unlocking-text');
+        const unlockTxt = this.unlockSeq ? this.unlockSeq.querySelector('.unlocking-text') : null;
         if (unlockTxt) {
             unlockTxt.innerText = CONFIG.intro.unlockMessage || "Unlocking our memories...";
         }
 
         // 5. Open unlock overlay container
-        this.unlockSeq.style.opacity = '1';
-        this.unlockSeq.style.pointerEvents = 'all';
+        if (this.unlockSeq) {
+            this.unlockSeq.style.opacity = '1';
+            this.unlockSeq.style.pointerEvents = 'all';
+        }
 
         // 6. Draw the golden line & grow wax seal
-        const line = this.unlockSeq.querySelector('.golden-line');
-        const seal = this.unlockSeq.querySelector('.wax-seal-heart');
+        const line = this.unlockSeq ? this.unlockSeq.querySelector('.golden-line') : null;
+        const seal = this.unlockSeq ? this.unlockSeq.querySelector('.wax-seal-heart') : null;
 
-        setTimeout(() => {
+        this.scheduleTimer(() => {
             if (unlockTxt) {
                 unlockTxt.style.opacity = '1';
                 unlockTxt.style.transform = 'translateY(0)';
             }
         }, 300);
 
-        setTimeout(() => {
+        this.scheduleTimer(() => {
             if (line) line.style.width = '200px';
             if (seal) seal.style.transform = 'scale(1)';
         }, 800);
 
         // 7. Visual wax seal breaks
-        setTimeout(() => {
+        this.scheduleTimer(() => {
             if (seal) seal.classList.add('open');
         }, 1800);
 
         // 8. Transition naturally into vault intro
-        setTimeout(() => {
-            this.pinScreen.style.pointerEvents = 'none';
-            this.pinScreen.style.opacity = '0';
-            this.pinScreen.style.visibility = 'hidden';
+        this.scheduleTimer(() => {
+            if (this.pinScreen) {
+                this.pinScreen.style.pointerEvents = 'none';
+                this.pinScreen.style.opacity = '0';
+                this.pinScreen.style.visibility = 'hidden';
+            }
 
             // Allow pointer-events to pass through the vault-intro overlay so that page and sidebar are clickable
-            this.vaultIntro.style.pointerEvents = 'none';
+            if (this.vaultIntro) this.vaultIntro.style.pointerEvents = 'none';
 
             document.body.style.overflow = '';
             this.bindScrollAnimation();
 
-            setTimeout(() => {
+            this.scheduleTimer(() => {
                 if (this.pinScreen) this.pinScreen.style.display = 'none';
             }, 1000);
         }, 3200);
@@ -773,11 +850,12 @@ class VaultIntro {
                 this.ticking = true;
             }
         };
-        window.addEventListener('scroll', this.scrollHandler);
+        window.addEventListener('scroll', this.scrollHandler, { passive: true });
         this.updateScrollAnimation(); // initial
     }
 
     updateScrollAnimation() {
+        if (!this.vaultIntro) return;
         const scrollY = window.scrollY;
         // The scroll space is 200vh. The animation happens over the first 100vh.
         const maxScroll = window.innerHeight * 1;
@@ -794,22 +872,30 @@ class VaultIntro {
         let envZ = -200 + (progress * 5 * 200);
         if (envZ > 0) envZ = 0;
 
-        this.envelope.style.transform = `rotateY(${envRotate}deg) rotateX(10deg) translateZ(${envZ}px)`;
+        if (this.envelope) {
+            this.envelope.style.transform = `rotateY(${envRotate}deg) rotateX(10deg) translateZ(${envZ}px)`;
+        }
 
         // Phase 2 (20-40%): Seal breaks, flap opens
         let sealProgress = Math.max((progress - 0.2) * 5, 0);
-        if (sealProgress > 0) this.seal.classList.add('broken');
-        else this.seal.classList.remove('broken');
+        if (this.seal) {
+            if (sealProgress > 0) this.seal.classList.add('broken');
+            else this.seal.classList.remove('broken');
+        }
 
         let flapRotate = Math.min(sealProgress * 180, 180);
-        this.flap.style.transform = `rotateX(${flapRotate}deg)`;
+        if (this.flap) {
+            this.flap.style.transform = `rotateX(${flapRotate}deg)`;
+        }
 
         // Phase 3 (40-70%): Letter & Photos slide up
         let extractProgress = Math.max((progress - 0.4) * 3.33, 0);
         let slideY = -(extractProgress * 150);
-        this.letter.style.transform = `translateY(${slideY}px) translateZ(10px)`;
+        if (this.letter) {
+            this.letter.style.transform = `translateY(${slideY}px) translateZ(10px)`;
+        }
 
-        const photos = this.photosContainer.querySelectorAll('.intro-photo');
+        const photos = this.photosContainer ? this.photosContainer.querySelectorAll('.intro-photo') : [];
         photos.forEach((photo, idx) => {
             let delay = idx * 0.1;
             let pProg = Math.max((extractProgress - delay) * 1.5, 0);
@@ -828,8 +914,10 @@ class VaultIntro {
         let phoneRot = 90 - (phoneProgress * 90);
         let phoneZ = -500 + (phoneProgress * 500);
 
-        this.phoneMockup.style.opacity = phoneProgress;
-        this.phoneMockup.style.transform = `translate(-50%, -50%) rotateY(${phoneRot}deg) translateZ(${phoneZ}px) scale(${phoneScale})`;
+        if (this.phoneMockup) {
+            this.phoneMockup.style.opacity = phoneProgress;
+            this.phoneMockup.style.transform = `translate(-50%, -50%) rotateY(${phoneRot}deg) translateZ(${phoneZ}px) scale(${phoneScale})`;
+        }
 
         // End of intro fade out
         if (progress >= 1) {
@@ -848,6 +936,7 @@ class VaultIntro {
     }
 
     finishIntro(immediate) {
+        this.clearTimers();
         if (this.scrollHandler) window.removeEventListener('scroll', this.scrollHandler);
         if (this.keydownHandler) document.removeEventListener('keydown', this.keydownHandler);
 
@@ -859,13 +948,16 @@ class VaultIntro {
             this.pinScreen.style.display = 'none';
         }
 
-        if (immediate) {
-            this.vaultIntro.style.display = 'none';
-            window.scrollTo(0, 0);
-        } else {
-            // Do not display: none if scrolled naturally, to avoid removing 200vh and causing a scroll jump.
-            // Just disable pointer events so it doesn't interfere.
-            this.vaultIntro.style.pointerEvents = 'none';
+        if (this.vaultIntro) {
+            this.vaultIntro.setAttribute('aria-hidden', 'true');
+            if (immediate) {
+                this.vaultIntro.style.display = 'none';
+                window.scrollTo(0, 0);
+            } else {
+                // Do not display: none if scrolled naturally, to avoid removing 200vh and causing a scroll jump.
+                // Just disable pointer events so it doesn't interfere.
+                this.vaultIntro.style.pointerEvents = 'none';
+            }
         }
 
         if (this.onComplete) this.onComplete();
@@ -920,22 +1012,25 @@ class AppController {
     /* --- Theme & Time of Day Logic --- */
     initTheme() {
         const themeBtn = document.getElementById('theme-toggle');
-        const moonIcon = themeBtn.querySelector('.moon');
-        const sunIcon = themeBtn.querySelector('.sun');
-        let currentTheme = localStorage.getItem('theme') || 'dark';
+        const moonIcon = themeBtn ? themeBtn.querySelector('.moon') : null;
+        const sunIcon = themeBtn ? themeBtn.querySelector('.sun') : null;
+        let currentTheme = safeStorageGet(localStorage, 'theme') || 'dark';
 
         const applyTheme = (theme) => {
             document.documentElement.setAttribute('data-theme', theme);
-            localStorage.setItem('theme', theme);
-            moonIcon.style.display = theme === 'dark' ? 'inline-block' : 'none';
-            sunIcon.style.display = theme === 'dark' ? 'none' : 'inline-block';
+            safeStorageSet(localStorage, 'theme', theme);
+            if (moonIcon) moonIcon.style.display = theme === 'dark' ? 'inline-block' : 'none';
+            if (sunIcon) sunIcon.style.display = theme === 'dark' ? 'none' : 'inline-block';
+            if (themeBtn) themeBtn.setAttribute('aria-pressed', String(theme === 'light'));
         };
         applyTheme(currentTheme);
 
-        themeBtn.addEventListener('click', () => {
-            currentTheme = currentTheme === 'dark' ? 'light' : 'dark';
-            applyTheme(currentTheme);
-        });
+        if (themeBtn) {
+            themeBtn.addEventListener('click', () => {
+                currentTheme = currentTheme === 'dark' ? 'light' : 'dark';
+                applyTheme(currentTheme);
+            });
+        }
 
         // Dynamic Time/Date logic
         const now = new Date();
@@ -963,7 +1058,7 @@ class AppController {
         const today = new Date();
         const diff = Math.floor((today - start) / (1000 * 60 * 60 * 24));
         const daysEl = document.getElementById('days-together-val');
-        if (daysEl) daysEl.innerText = diff;
+        if (daysEl) daysEl.innerText = Number.isNaN(diff) ? '--' : String(Math.max(0, diff));
 
         // Current Time of Day Mood
         const hour = today.getHours();
@@ -1016,7 +1111,7 @@ class AppController {
 
             galleryHTML += `
             <div class="gallery-item reveal-up delay-${(index % 3) + 1} hover-target${agedClass}" style="transform: rotate(${rotationDeg}deg);">
-                <img src="${escapeHtml(item.url)}" alt="${safeCaption}" class="lightbox-trigger" data-caption="${safeCaption}" loading="lazy">
+                <img src="${escapeHtml(item.url)}" alt="${safeCaption}" class="lightbox-trigger" data-caption="${safeCaption}" role="button" tabindex="0" aria-label="View memory: ${safeCaption}" loading="lazy">
                 <div class="gallery-caption">${safeCaption}</div>
             </div>`;
         });
@@ -1025,7 +1120,7 @@ class AppController {
         // Love Letter
         document.getElementById('letter-greeting').innerText = CONFIG.loveLetter.greeting;
         document.getElementById('typing-text-container').setAttribute('data-text', CONFIG.loveLetter.paragraphs);
-        document.getElementById('letter-signoff').innerHTML = CONFIG.loveLetter.signoff;
+        renderMultilineText(document.getElementById('letter-signoff'), CONFIG.loveLetter.signoff);
 
         // Reasons
         const reasonsEl = document.getElementById('reasons-grid');
@@ -1107,10 +1202,20 @@ class AppController {
             };
             requestAnimationFrame(loopCursor);
 
-            // Hover States
-            document.querySelectorAll('.hover-target, a, button, .lightbox-trigger').forEach(el => {
-                el.addEventListener('mouseenter', () => document.body.classList.add('cursor-hover'));
-                el.addEventListener('mouseleave', () => document.body.classList.remove('cursor-hover'));
+            // Hover States (delegated so dynamically injected elements work too)
+            const hoverSelector = '.hover-target, a, button, .lightbox-trigger';
+            document.addEventListener('mouseover', (e) => {
+                if (e.target && e.target.closest(hoverSelector)) {
+                    document.body.classList.add('cursor-hover');
+                }
+            });
+            document.addEventListener('mouseout', (e) => {
+                if (e.target && e.target.closest(hoverSelector)) {
+                    const nextTarget = e.relatedTarget;
+                    if (!nextTarget || !nextTarget.closest || !nextTarget.closest(hoverSelector)) {
+                        document.body.classList.remove('cursor-hover');
+                    }
+                }
             });
 
             // Magnetic Physics
@@ -1263,25 +1368,15 @@ class AppController {
             if (this.audio) this.audio.playClick();
 
             setTimeout(() => {
-                document.body.className = document.body.className.replace(/\bmood-\S+/g, '');
+                document.body.className = document.body.className.replace(/\bmood-\S+/g, '').trim().replace(/\s+/g, ' ');
                 if (bgMood) document.body.classList.add(`mood-${bgMood}`);
-
-                if (this.particles) {
-                    if (chNum === 1 || chNum === 5) {
-                        this.particles.butterflyRate = 0.005;
-                    } else if (chNum === 4) {
-                        this.particles.butterflyRate = 0.02;
-                    } else {
-                        this.particles.butterflyRate = 0.01;
-                    }
-                }
             }, 300);
 
             setTimeout(() => {
                 overlay.classList.remove('flip-active');
             }, 600);
         } else {
-            document.body.className = document.body.className.replace(/\bmood-\S+/g, '');
+            document.body.className = document.body.className.replace(/\bmood-\S+/g, '').trim().replace(/\s+/g, ' ');
             if (bgMood) document.body.classList.add(`mood-${bgMood}`);
         }
     }
@@ -1327,47 +1422,74 @@ class AppController {
             });
         });
 
-        // Lightbox
+        // Lightbox (click + keyboard accessible with focus management)
         const lightbox = document.getElementById('lightbox');
         const lbImg = document.getElementById('lightbox-img');
         const lbCap = document.getElementById('lightbox-caption');
+        const lbCloseBtn = document.getElementById('lightbox-close');
         let lightboxCloseTimer = null;
+        let lastLightboxTrigger = null;
+
+        const openLb = (imgEl) => {
+            if (!lightbox || !lbImg || !lbCap) return;
+            if (lightboxCloseTimer) {
+                clearTimeout(lightboxCloseTimer);
+                lightboxCloseTimer = null;
+            }
+            lastLightboxTrigger = imgEl;
+            const caption = imgEl.getAttribute('data-caption') || imgEl.alt || '';
+            lbImg.src = imgEl.src;
+            lbImg.alt = caption || 'Enlarged Memory';
+            lbCap.innerText = caption;
+            lightbox.classList.add('active');
+            lightbox.setAttribute('aria-hidden', 'false');
+            document.body.style.overflow = 'hidden';
+            if (lbCloseBtn) {
+                requestAnimationFrame(() => lbCloseBtn.focus());
+            }
+        };
 
         document.querySelectorAll('.lightbox-trigger').forEach(img => {
-            img.addEventListener('click', (e) => {
-                if (lightboxCloseTimer) {
-                    clearTimeout(lightboxCloseTimer);
-                    lightboxCloseTimer = null;
+            img.addEventListener('click', () => openLb(img));
+            img.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    openLb(img);
                 }
-                lbImg.src = e.target.src;
-                lbCap.innerText = e.target.getAttribute('data-caption') || '';
-                lightbox.classList.add('active');
-                lightbox.setAttribute('aria-hidden', 'false');
-                document.body.style.overflow = 'hidden';
             });
         });
 
         const closeLb = () => {
+            if (!lightbox) return;
             lightbox.classList.remove('active');
             lightbox.setAttribute('aria-hidden', 'true');
             document.body.style.overflow = '';
             if (lightboxCloseTimer) clearTimeout(lightboxCloseTimer);
             lightboxCloseTimer = setTimeout(() => {
-                lbImg.removeAttribute('src');
+                if (lbImg) {
+                    lbImg.removeAttribute('src');
+                    lbImg.alt = 'Enlarged Memory';
+                }
                 lightboxCloseTimer = null;
             }, 500);
+            if (lastLightboxTrigger && typeof lastLightboxTrigger.focus === 'function') {
+                lastLightboxTrigger.focus();
+                lastLightboxTrigger = null;
+            }
         };
 
-        document.getElementById('lightbox-close').addEventListener('click', closeLb);
-        lightbox.addEventListener('click', e => { if(e.target === lightbox) closeLb(); });
-        document.addEventListener('keydown', (e) => {
-            if (e.key === 'Escape' && lightbox.classList.contains('active')) {
-                closeLb();
-            }
-        });
-        let touchSY = 0;
-        lightbox.addEventListener('touchstart', e => touchSY = e.changedTouches[0].screenY, {passive: true});
-        lightbox.addEventListener('touchend', e => { if (e.changedTouches[0].screenY - touchSY > 60) closeLb(); }, {passive: true});
+        if (lbCloseBtn) lbCloseBtn.addEventListener('click', closeLb);
+        if (lightbox) {
+            lightbox.addEventListener('click', e => { if(e.target === lightbox) closeLb(); });
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape' && lightbox.classList.contains('active')) {
+                    closeLb();
+                }
+            });
+            let touchSY = 0;
+            lightbox.addEventListener('touchstart', e => touchSY = e.changedTouches[0].screenY, {passive: true});
+            lightbox.addEventListener('touchend', e => { if (e.changedTouches[0].screenY - touchSY > 60) closeLb(); }, {passive: true});
+        }
 
         // Typing Letter (Upgraded Luxury Desk Envelope)
         const typeContainer = document.getElementById('typing-text-container');
@@ -1405,6 +1527,9 @@ class AppController {
                     `;
                     polaroidsContainer.appendChild(polaroid);
                 });
+                if (this.audio) {
+                    this.audio.bindDynamicSfx(polaroidsContainer);
+                }
             }
 
             const rawText = typeContainer.getAttribute('data-text') || (CONFIG.loveLetter && CONFIG.loveLetter.paragraphs) || '';
@@ -1609,7 +1734,7 @@ class AppController {
             const now = Date.now();
             const dist = targetTime - now;
 
-            if (dist <= 0) {
+            if (Number.isNaN(targetTime) || dist <= 0) {
                 if (countdownTimer) {
                     clearInterval(countdownTimer);
                     countdownTimer = null;
@@ -1646,7 +1771,7 @@ class AppController {
         // Run initial countdown update immediately
         updateCountdown();
 
-        if (targetTime > Date.now()) {
+        if (!Number.isNaN(targetTime) && targetTime > Date.now()) {
             countdownTimer = setInterval(updateCountdown, 1000);
 
             // Handle page visibility to pause interval in background and resume on focus
@@ -1670,6 +1795,7 @@ class AppController {
         if (surpriseBtn && outroOverlay) {
             let outroActivateTimer = null;
             let outroFadeTimer = null;
+            const goldHeart = outroOverlay.querySelector('.cover-gold-heart');
 
             const closeOutro = () => {
                 if (outroActivateTimer) {
@@ -1703,6 +1829,9 @@ class AppController {
                 outroActivateTimer = setTimeout(() => {
                     outroOverlay.classList.add('active');
                     outroOverlay.setAttribute('aria-hidden', 'false');
+                    if (goldHeart && typeof goldHeart.focus === 'function') {
+                        requestAnimationFrame(() => goldHeart.focus());
+                    }
                     outroActivateTimer = null;
                 }, 1000);
 
@@ -1714,14 +1843,19 @@ class AppController {
             });
 
             // Bind click-to-replay reset logic on the golden heart of the closed book
-            const goldHeart = outroOverlay.querySelector('.cover-gold-heart');
             if (goldHeart) {
-                goldHeart.style.cursor = 'pointer';
                 goldHeart.addEventListener('click', (e) => {
                     e.stopPropagation(); // Prevent duplicate trigger on overlay click
                     closeOutro();
                 });
             }
+
+            // Keyboard Escape key to close outro overlay
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape' && outroOverlay.classList.contains('active')) {
+                    closeOutro();
+                }
+            });
 
             // Click anywhere on the black outro screen after fade to black to reset/replay
             outroOverlay.addEventListener('click', () => {

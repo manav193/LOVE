@@ -800,9 +800,15 @@ body {
     cursor: pointer;
 }
 
-.music-wrapper:hover #volume-slider {
+.music-wrapper:hover #volume-slider,
+.music-wrapper:focus-within #volume-slider {
     opacity: 1;
     visibility: visible;
+}
+
+:focus-visible {
+    outline: 2px solid var(--accent-gold);
+    outline-offset: 3px;
 }
 
 input[type=range] {
@@ -1179,12 +1185,17 @@ main {
     text-align: left;
 }
 
-.gallery-item:hover img {
+.gallery-item:hover img,
+.gallery-item:focus-within img {
     transform: scale(1.08);
     filter: brightness(0.8);
 }
-.gallery-item:hover .gallery-caption {
+.gallery-item:hover .gallery-caption,
+.gallery-item:focus-within .gallery-caption {
     transform: translateY(0);
+}
+.lightbox-trigger {
+    cursor: pointer;
 }
 
 /* Lightbox overlay */
@@ -1200,9 +1211,13 @@ main {
     align-items: center;
     opacity: 0;
     visibility: hidden;
-    transition: opacity 0.5s var(--ease-out-expo), visibility 0.5s;
+    transition: opacity 0.5s var(--ease-out-expo), visibility 0s linear 0.5s;
 }
-.lightbox-overlay.active { opacity: 1; visibility: visible; }
+.lightbox-overlay.active {
+    opacity: 1;
+    visibility: visible;
+    transition: opacity 0.5s var(--ease-out-expo), visibility 0s linear 0s;
+}
 
 .lightbox-content {
     position: relative;
@@ -1724,15 +1739,15 @@ body.mood-forever {
     letter-spacing: 1px;
 }
 
-/* Chapter 3: Beautiful Memories (Gallery) */
-.chapter[data-chapter="3"] .section-title::first-letter {
+/* Chapter 4: Beautiful Memories (Gallery) */
+.chapter[data-chapter="4"] .section-title::first-letter {
     font-size: 1.3em;
     color: var(--accent-gold);
     font-family: var(--font-heading);
 }
 
-/* Chapter 4: Our Promise (Love Letter & Reasons) */
-.chapter[data-chapter="4"] {
+/* Chapter 5: Our Promise (Love Letter) */
+.chapter[data-chapter="5"] {
     background-image: radial-gradient(circle at center, rgba(255,255,255,0.01) 0%, transparent 100%);
 }
 
@@ -1913,7 +1928,8 @@ body.mood-forever {
     transition: all 0.3s var(--ease-out-expo);
     pointer-events: none;
 }
-.progress-node:hover .node-label {
+.progress-node:hover .node-label,
+.progress-node:focus-visible .node-label {
     opacity: 1;
     transform: translateX(0);
 }
@@ -1930,12 +1946,13 @@ body.mood-forever {
     align-items: center;
     opacity: 0;
     visibility: hidden;
-    transition: opacity 1.5s ease-in-out, visibility 1.5s;
+    transition: opacity 1.5s ease-in-out, visibility 0s linear 1.5s;
     perspective: 2000px;
 }
 #book-closing-outro.active {
     opacity: 1;
     visibility: visible;
+    transition: opacity 1.5s ease-in-out, visibility 0s linear 0s;
 }
 .closing-book-container {
     width: 320px;
@@ -1977,6 +1994,10 @@ body.mood-forever {
     align-items: center;
 }
 .cover-gold-heart {
+    background: none;
+    border: none;
+    padding: 8px;
+    cursor: pointer;
     font-size: 4rem;
     color: var(--accent-gold);
     filter: drop-shadow(0 0 15px var(--accent-gold));
@@ -2365,13 +2386,19 @@ body::after {
     #aurora-bg, #particle-canvas, #cursor-dot, #cursor-ring, .mouse::before { display: none; }
     .reveal-up { opacity: 1; transform: none; }
 
-    #love-letter .envelope::before {
+    #love-letter .env-flap-layer {
         transform: rotateX(180deg) !important;
+        z-index: 1 !important;
+    }
+    #love-letter .wax-seal {
+        opacity: 0 !important;
+        pointer-events: none !important;
     }
     #love-letter .letter-paper {
         opacity: 1 !important;
         visibility: visible !important;
         transform: none !important;
+        z-index: 5 !important;
     }
 }
 
@@ -2402,35 +2429,20 @@ body::after {
     isolation: isolate;
 }
 
-#love-letter .envelope::before {
-    transform-origin: top center !important;
-    backface-visibility: hidden;
-    -webkit-backface-visibility: hidden;
-}
-
-#love-letter .envelope.unfolded::before {
-    transform: rotateX(180deg) !important;
-    z-index: 0 !important;
-}
-
 #love-letter .letter-paper {
     position: relative;
+    inset: auto;
     z-index: 3;
     display: block !important;
     visibility: visible !important;
     will-change: transform, opacity;
 }
 
-#love-letter .envelope.unfolded .letter-paper,
-#love-letter .envelope.runtime-letter-open .letter-paper {
+#love-letter .envelope.unfolded .letter-paper {
     opacity: 1 !important;
     visibility: visible !important;
+    z-index: 5;
     transform: translateY(-54px) scale(1) translateZ(24px) !important;
-}
-
-#love-letter .letter-signoff.runtime-visible {
-    opacity: 1 !important;
-    transform: none !important;
 }
 
 #chapter-progress .progress-node {
@@ -2455,8 +2467,7 @@ body::after {
         padding: 2rem 1.4rem !important;
     }
 
-    #love-letter .envelope.unfolded .letter-paper,
-    #love-letter .envelope.runtime-letter-open .letter-paper {
+    #love-letter .envelope.unfolded .letter-paper {
         transform: translateY(-34px) scale(1) translateZ(12px) !important;
     }
 }
